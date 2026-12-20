@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <settings>
     <category label="Schnellstart">
+        <setting id="signature.enabled" type="bool" label="Signature" default="true" />
         <setting label="Standard-Aktion für Streams wählen" type="action" action="RunPlugin(&quot;plugin://plugin.video.xvault/?action=setPlaybackMode&quot;)" />
         <setting id="progress.dialog" type="enum" label="Fortschrittsdialog" values="Vordergrund|Hintergrund" default="1" />
         <setting id="fanart" type="bool" label="Fanart verwenden" default="true" />
@@ -16,10 +17,22 @@
         <setting type="text" label="Release: alle 6 Stunden. Nightly: stuendlich. Wiedergaben werden nicht unterbrochen." />
     </category>
 
+    <category label="Mein xVAULT">
+        <setting id="personal.display" type="enum" label="Persönlichen Startbereich anzeigen" values="Aus|Nur Mein xVAULT|Mit Startseiten-Vorschau" default="1" />
+        <setting id="personal.continue" type="bool" label="Weiterschauen anzeigen" default="true" />
+        <setting id="personal.next" type="bool" label="Nächste Serienfolgen anzeigen" default="true" />
+        <setting id="personal.radar" type="bool" label="Serien-Radar anzeigen" default="true" />
+        <setting id="personal.radio" type="bool" label="Radioverlauf und Radiofavoriten anzeigen" default="true" />
+        <setting type="action" label="Wiedergabedaten verwalten" action="ActivateWindow(Videos,plugin://plugin.video.xvault/?action=playbackManage,return)" />
+    </category>
+
     <category label="Wiedergabe">
+        <setting id="playback.library" type="bool" label="Mit Kodis Bibliotheksstatus abgleichen (eindeutige IDs)" default="true" />
         <setting type="lsep" label="Fortsetzen" />
         <setting id="bookmarks" type="bool" label="Wiedergabeposition speichern" default="true" />
         <setting id="bookmarks.auto" type="bool" label="Automatisch an letzter Position fortsetzen" default="true" enable="!eq(-1,false)" />
+        <setting id="playback.recovery.enabled" type="bool" label="Streamabbrüche automatisch wiederaufnehmen" default="true" />
+        <setting type="text" label="Dieselbe Quelle frisch auflösen und fortsetzen. Höchstens zwei Versuche; bei Stop oder regulärem Ende kein Neustart." />
         <setting type="lsep" label="Gesehen-Status" />
         <setting type="text" label="[COLOR blue]Auf leistungsschwachen Geräten kann die Statusanzeige etwas mehr Zeit benötigen.[/COLOR]" />
         <setting id="status.refresh.movies" type="bool" label="Filme: Gesehen-Status aktualisieren" default="true" />
@@ -97,7 +110,7 @@
         <setting id="provider.movie2k" type="bool" label="Movie2k" default="true" />
         <setting id="provider.movie2k.domain" label="[B][COLOR red]Movie2k: PluginError oder Domain nicht erreichbar[/COLOR][/B]" type="text" default="" visible="eq(1,false)" />
         <setting id="provider.movie2k.check" label="Movie2k Check" type="bool" default="true" visible="false" />
-        <setting id="provider.movie2k2" type="bool" label="Movie2k2" default="true" />
+        <setting id="provider.movie2k2" type="bool" label="Movie2k2 (nur Filme)" default="true" />
         <setting id="provider.movie2k2.domain" label="[B][COLOR red]Movie2k2: PluginError oder Domain nicht erreichbar[/COLOR][/B]" type="text" default="" visible="eq(1,false)" />
         <setting id="provider.movie2k2.check" label="Movie2k2 Check" type="bool" default="true" visible="false" />
         <setting id="provider.movie4k" type="bool" label="Movie4k" default="true" />
@@ -269,6 +282,7 @@
         <setting label="Senderliste aktualisieren" type="action" action="RunPlugin(plugin://plugin.video.xvault/?action=radioRefresh)" />
         <setting label="Über Radio" type="action" action="RunPlugin(plugin://plugin.video.xvault/?action=radioAbout)" />
         <setting id="radio.history" type="text" label="Zuletzt gehörte Sender" default="" visible="false" />
+        <setting id="radio.presets" type="text" label="Visualisierung je Sender" default="" visible="false" />
         <setting id="radio.votes" type="text" label="Bestätigte Radio-Stimmen" default="" visible="false" />
     </category>
 
@@ -292,6 +306,7 @@
         <setting id="jd2_enabled" type="bool" label="JDownloader 2 aktivieren" default="false" />
         <setting id="jd2_host" type="text" label="Host" default="127.0.0.1" enable="!eq(-1,false)" />
         <setting id="jd2_port" type="number" label="Port" default="9666" enable="!eq(-2,false)" />
+        <setting id="jd2_directory" type="text" label="Zielordner auf dem JD2-Rechner (optional)" default="" enable="!eq(-3,false)" />
         <setting type="lsep" label="My.JDownloader" />
         <setting id="myjd_enabled" type="bool" label="My.JDownloader aktivieren" default="false" />
         <setting id="myjd_device" type="text" label="Gerätename" default="JDownloader@Device" enable="!eq(-1,false)" />

@@ -1,3 +1,176 @@
+xVAULT 2026.12.07.1 (Release)
+Entwickler: mojomedia1812
+
+- Stabiler Release mit dem freigegebenen Funktionsstand der Nightly 2026.12.06.2. Der funktionale Programmcode bleibt unverändert; alle folgenden Korrekturen seit Release 2026.12.02.1 sind enthalten.
+- Mein xVAULT: Folgen und Specials mit demselben Serienkontext wie die reguläre Suche fortsetzen. Persönliche Einträge für Quellenlisten nicht vorzeitig als sofort abspielbare Videos markieren; gespeicherte Positionen und Quellenwahl bleiben erhalten.
+- Signature einmal pro Kodi-Sitzung beim ersten sichtbaren xVAULT-Start abspielen. Erneutes Öffnen oder Menü-Neuaufbauten starten den Clip nicht nochmals; erst ein vollständiger Kodi-Neustart gibt ihn wieder frei.
+- Falschen Abbruch nach dem Zurückspulen beheben: Rückwärtssprünge setzen den Bezugspunkt der Stillstandsüberwachung neu. Auch unterhalb der zuvor erreichten Position gilt weiterlaufende Wiedergabe als Fortschritt; echte Stillstände bleiben erkennbar.
+- AniWorld: Unterschiedliche deutsche und englische Folgentitel über bestätigte TMDb-Übersetzungen derselben Folge abgleichen. Staffel und Folgennummer bleiben geprüft; zusätzliche Abfragen erfolgen nur bei Titelwidersprüchen, mit Anfragebudget und Cache.
+- Quellen-Cache: Bei vollständig ausgefilterten gespeicherten Treffern eine neue Suche starten. Änderungen an der Hoster-Sperrliste beim Cache-Schlüssel berücksichtigen; bewusst gesetzte Sperren bleiben wirksam.
+- Anbieterprüfung und Hintergrunddienst: Leere Ja/Nein-Werte reparieren, vorübergehend unbekannte Erreichbarkeit ohne dauerhafte Suchsperre behandeln und auf Kodis Add-on-Registrierung warten. Bei Abbruch oder Update-Wartung keine weiteren Providerimporte, Anfragen oder Einstellungsänderungen starten.
+- Update und Rollback: Den alten Wartungsauftrag vor dem Neustart des neuen beziehungsweise wiederhergestellten Dienstes löschen. Der unabhängige Nightly-Kanal bleibt bei 2026.12.06.2.
+
+xVAULT 2026.12.06.2 (Nightly)
+Entwickler: mojomedia1812
+
+- AniWorld: Unterschiedliche deutsche und englische Folgentitel über bestätigte TMDb-Übersetzungen derselben Folge abgleichen. Staffel und Folgennummer bleiben geprüft; die zusätzliche Metadatenabfrage erfolgt nur bei Titelwidersprüchen, mit begrenztem Anfragebudget und Cache.
+- Quellen-Cache: Wenn sämtliche gespeicherten Treffer gesperrt oder als falsch markiert sind, erneut nach Quellen suchen statt eine leere Cacheliste zurückzugeben. Nutzbare Cachetreffer bleiben ohne neue Suche verfügbar.
+- Änderungen an der Hoster-Sperrliste beim Cache-Schlüssel berücksichtigen. Bewusst gesperrte Hoster bleiben ausgeschlossen; gelöschte Dateien beim Hoster werden nicht als repariert ausgegeben.
+- Providerprüfungen: Leere Ja/Nein-Werte automatisch und gezielt reparieren. Vorübergehend unbekannte Erreichbarkeit als gültigen booleschen Wert speichern, ohne den Anbieter allein deshalb von der Suche auszuschließen.
+- Hintergrunddienst: Vor der Initialisierung auf Kodis Add-on-Registrierung warten. Bei Abbruch oder Update-Wartung keine weiteren Providerimporte, Netzwerkanfragen oder Einstellungen mehr starten; Domainprüfungen und Ausweichanfragen begrenzen.
+- Update und Rollback: Den alten Wartungsauftrag vor dem Start des neuen beziehungsweise wiederhergestellten Dienstes löschen, damit dieser nicht sofort erneut beendet wird.
+
+xVAULT 2026.12.04.4 (Nightly)
+Entwickler: mojomedia1812
+
+- Stillstandsüberwachung nach Zurückspulen korrigiert: Rückwärtssprünge setzen den Bezugspunkt neu. Auch unterhalb der zuvor erreichten Position gilt weiterlaufende Wiedergabe als Fortschritt und löst keinen falschen 90-Sekunden-Abbruch aus.
+- Die Korrektur gilt für Filme und Folgen unabhängig vom Hoster. Echte Stillstände werden weiterhin nach dem bestehenden Zeitlimit erkannt; Quellenwahl, Wiederaufnahmeposition und Retry-Budget bleiben unverändert.
+
+xVAULT 2026.12.04.3 (Nightly)
+Entwickler: mojomedia1812
+
+- Signature einmal pro Kodi-Sitzung: Beim ersten sichtbaren Öffnen von xVAULT abspielen. Erneutes Öffnen und Menü-Neuaufbauten bleiben ohne Wiederholung; erst nach vollständigem Kodi-Neustart wieder einmalig starten.
+- Skinabhängige Launcher-Erkennung durch Prüfung des sichtbaren xVAULT-Hauptmenüs ersetzen. Die Signature-Einstellung bleibt erhalten; laufende Videos und Radiosender werden nicht ersetzt.
+- Mein xVAULT: Einträge für Weiterschauen, nächste Folge und Serien-Radar nicht als sofort abspielbare Videos markieren. So erwartet Kodi beim Öffnen einer Quellenliste keinen bereits aufgelösten Stream und zeigt keinen vorzeitigen Wiedergabefehler.
+- Quellenauswahl, Standardaktion, Folgenmetadaten und gespeicherte Wiedergabeposition bleiben erhalten. Tatsächliche Quellen bleiben abspielbar.
+
+xVAULT 2026.12.03.2 (Nightly)
+Entwickler: mojomedia1812
+
+- Mein xVAULT: Folgen und Specials mit demselben internen Serientyp wie die reguläre Suche an die Anbieter übergeben. SerienStream überspringt Staffel 00 beim Fortsetzen nicht mehr.
+- Originale Folgenmetadaten, Staffel/Folge, Identitätsdaten und gespeicherte Wiedergabeposition beibehalten; Filme bleiben im Film-Suchpfad. Auch Seriencache und Anbieterpriorisierung erhalten den passenden Kontext.
+
+xVAULT 2026.12.02.1 (Release)
+Entwickler: mojomedia1812
+
+- Stabiler Release mit dem freigegebenen Funktionsstand der Nightly 2026.12.01.4 aus Commit 6d96cae. Enthält alle folgenden Korrekturen seit Release 2026.11.18.1; der Nightly-Kanal bleibt unabhängig.
+- JDownloader 2: Paketnamen aus Filmtitel und bekanntem Jahr oder Serientitel mit SxxExx bilden, ergänzt um bekannte Quellenqualität. Metadaten über den Quellenkontext erhalten; fehlende Werte nicht erfinden.
+- Optionaler JD2-Zielordner gilt auf dem JD2-Rechner, nicht zwingend auf dem Kodi-/LibreELEC-Gerät. Leer bleiben dessen Vorgaben erhalten. Paketnamen gruppieren Links; keine pauschale Dateiumbenennung. Eine optionale gezielte Paketverwalter-Regel für kryptische Namen ist im Handbuch beschrieben.
+- JD2 erhält bei SerienStream und AniWorld nur den ausgewählten externen Hosterlink mit der gewählten Sprachzuordnung statt einer ganzen Episodenseite. Die genaue Referenz wird frisch aufgelöst; bei Fehlern wird kein breiter Ersatzlink gesendet. Paketname und Zielordner bleiben erhalten.
+- Signature nur nach erkennbarer Auswahl des xVAULT-Haupteintrags auf Kodis Startseite oder im Add-on-Browser starten. Eine einmalige Freigabe ersetzt die pauschale Verlassen-Erkennung samt Hintergrund-Thread. Favoriten-Rückkehr und Menü-Neuaufbauten starten den Clip nicht erneut; unklarer Ursprung bleibt ohne Clip.
+- AniWorld V2: neue Such-API, /anime/-Serienpfade, Hoster-Schaltflächen und /r-Weiterleitungen unterstützen. Übersetzten und Originaltitel berücksichtigen sowie Staffel/Folge prüfen. Deutsche Synchronfassung, deutsche Untertitel und englische Untertitel getrennt behandeln; generische Anbieter-Platzhalter auslassen.
+- AniWorld speichert stabile Episode-/Link-ID-/Hoster-/Sprachreferenzen und lädt die Auswahl beim Auflösen frisch. Anbieterrevision verwirft veraltete Ergebnislisten, flüchtige Links werden einzeln aus dem Cache entfernt. Alternative Episodenprüfungen sind auf acht Sekunden und 24 Episodenseiten begrenzt; ohne eindeutige Titelzuordnung keine falsche Folge ausgeben.
+
+xVAULT 2026.12.01.4 (Nightly)
+Entwickler: mojomedia1812
+
+- AniWorld V2 unterstützen: neue Such-API /api/search/suggest, Suchtreffer unter shows und Serienpfade /anime/ statt /anime/stream/ verarbeiten. Hoster-Schaltflächen und neue Attribute auslesen.
+- Episoden anhand Staffel/Folge prüfen und übersetzten sowie Originaltitel berücksichtigen. Deutsche Synchronfassung, deutsche Untertitel und englische Untertitel getrennt behandeln; generische Anbieter-Platzhalter nicht als Quellen anzeigen.
+- Stabile Episode-/Hoster-/Sprachreferenzen speichern und die gewählte Quelle beim Auflösen frisch laden. Neue /r-Weiterleitungen unterstützen und unaufgelöste interne Seiten nicht an den Player schicken.
+- Alte Quellen-Caches durch AniWorld-Anbieterrevision invalidieren. Flüchtige /r-Links einzeln aus dem Cache entfernen; stabile Referenzen behalten. Alternative Episodenprüfungen auf acht Sekunden und 24 Episodenseiten begrenzen; bei unklarer Zuordnung keine falsche Folge ausgeben.
+- JDownloader 2 erhält auch bei AniWorld nur den ausgewählten externen Hosterlink statt der gesamten Episodenseite. Paketname und optionaler Zielordner bleiben erhalten.
+
+xVAULT 2026.12.01.3 (Nightly)
+Entwickler: mojomedia1812
+
+- Signature startet nur nach erkannter Auswahl des xVAULT-Haupteintrags auf Kodis Startseite oder im Add-on-Browser. Die Startfreigabe wird vor dem Menüaufbau erfasst und nur einmal verwendet.
+- Rücksprünge aus Favoriten, Untermenüs, leere Container und erneute Hauptmenü-Aufbauten starten das Video nicht mehr. Die bisherige pauschale Verlassen-Erkennung samt Hintergrund-Thread entfällt.
+- Eine neue erkennbare Startauswahl kann Signature erneut starten. Bei unklarem Aufrufursprung bleibt das Video aus. Die Signature-Einstellung und der Schutz bereits laufender Medien bleiben erhalten.
+- Funktionaler Code identisch zum lokal live geprüften privaten Testbuild 2026.12.01.2. Die öffentliche Nightly 2026.12.01.3 ermöglicht dessen reguläre Aktualisierung.
+
+xVAULT 2026.11.30.2 (Nightly)
+Entwickler: mojomedia1812
+
+- JDownloader 2: SerienStream-Referenzen vor der Übergabe auf genau den gewählten Hoster und die gewählte Sprache auflösen. JD2 erhält den einzelnen externen Hosterlink statt einer Episodenseite mit einer nur für xVAULT verständlichen Auswahlmarkierung.
+- Kann die gewählte Referenz nicht aufgelöst werden, wird kein Link gesendet. Fehlende Link-ID, falsche Sprache oder Staffel und nicht aufgelöste interne Weiterleitungen führen nicht mehr zur Übergabe der gesamten Episodenseite.
+- Alte SerienStream-Quellen mit bereits externem Hosterlink behalten diesen Link statt des Episoden-Referers. Paketname und optionaler Zielordner aus Nightly 2026.11.23.2 bleiben erhalten; andere Download-Manager und Anbieter bleiben unverändert.
+
+xVAULT 2026.11.23.2 (Nightly)
+Entwickler: mojomedia1812
+
+- JDownloader 2 erhält den Paketnamen aus Filmtitel und bekanntem Jahr oder Serientitel mit SxxExx. Eine bekannte Quellenqualität wird ergänzt; fehlende Angaben werden nicht erfunden.
+- Der vorhandene Quellenkontext reicht Film-/Folgenmetadaten bis zum lokalen JD2-Handler durch. Der Paketname wird im /flash/add-Formular als package übertragen.
+- Optionaler Zielordner unter Download-Manager > JDownloader 2: Der Pfad gilt auf dem JD2-Rechner, auch wenn Kodi unter LibreELEC auf einem anderen Gerät läuft. Leer bleiben die JD2-Vorgaben erhalten.
+- Bestehende Auswahl von JD-freundlicher URL, Roh-URL und Referer sowie bisherige Formularfelder beibehalten. Keine Änderung an JD1, My.JDownloader, PyLoad oder internen Downloads.
+- Paketnamen gruppieren Links, ohne Dateien pauschal umzubenennen. Das Handbuch beschreibt eine optionale, auf kryptische Dateinamen begrenzte JD2-Paketverwalter-Regel; lesbare Originaldateinamen bleiben erhalten.
+
+xVAULT 2026.11.18.1 (Release)
+Entwickler: mojomedia1812
+
+- Stabiler Release des vollständig geprüften Funktionsstands von Nightly 2026.11.17.5. Enthält alle Korrekturen seit Release 2026.11.17.1; der Nightly-Kanal bleibt unabhängig.
+- Mein xVAULT ist abschaltbar oder optional als Vorschau im Hauptmenü sichtbar. Weiterschauen, nächste Folgen, Serien-Radar und Radio lassen sich einzeln einstellen; doppelte Vorschauen entfallen.
+- Einheitliche Kontextaktionen für gesehen/ungesehen, Ausblenden aus Weiterschauen bei erhaltener Position und Zurücksetzen des Fortschritts in persönlichen Listen, Suche, Staffeln, Folgen, Collections und Quellen.
+- Wiedergabedaten unter Werkzeuge > Hilfe und Problembehebung verwalten: ausgeblendete Titel wiederanzeigen, Positionen oder Gesehen-Status zurücksetzen und lokalen Radioverlauf löschen. Bestätigung und lokale Sicherung schützen umfangreiche Änderungen; Favoriten und Anmeldungen bleiben erhalten.
+- Robuste Geräte-Synchronisation von Zurücksetzungen: veraltete Geräte-Updates dürfen gelöschten Fortschritt nicht wiederherstellen; Änderungen werden auch offline vorgemerkt. Manuelle Änderungen während laufender Videos sind gesperrt.
+- Kodi-Bibliotheksabgleich über eindeutige IMDb-/TMDb-IDs und bei Folgen Staffel/Folge. Bibliotheksänderungen werden übernommen; direkte Löschzugriffe auf Kodis Videodatenbank entfallen. Für reine Plugin-Einträge stehen die xVAULT-Kontextaktionen bereit.
+- Megakino prüft die Staffel anhand von Treffer und Detailseite. SerienStream speichert genaue Episoden-/Hosterreferenzen und löst kurzlebige Links erst bei Auswahl frisch auf. Quellenlisten bleiben im RAM- und Datenträger-Cache wiederverwendbar.
+- OHA migriert alte www.oha.to-Adressen auf oha.to; alte 404-Markierungen blockieren den Anbieter nicht mehr. Bewusst deaktivierte Anbieter bleiben deaktiviert.
+- SerienStream behandelt einzelne Such-Zeitüberschreitungen nicht als globalen Anbieterausfall. Alternative Episodenprüfungen sind zeitlich und in ihrer Anzahl begrenzt; unvollständige Prüfungen bestätigen keine falschen Folgen.
+- Unvollständige Quellenlisten werden nach vorübergehenden Fehlern gezielt erneut geprüft; vollständige Listen behalten ihren normalen Cache. Alte pauschale SerienStream-Timeouts werden ignoriert.
+- Movie2K gleicht Serienidentitäten ab und verwirft widersprüchliche IDs beziehungsweise unpassende Serienjahre. So erscheinen keine Treffer von Scrubs (2001) bei Scrubs (2026).
+
+xVAULT 2026.11.17.5 (Nightly)
+Entwickler: mojomedia1812
+
+- OHA: veraltete Domain www.oha.to auf oha.to migrieren; die alte 404-Markierung verhindert die Suche nicht mehr. Bewusst deaktivierte Anbieter bleiben deaktiviert.
+- SerienStream: Zeitlimits einer einzelnen Episodensuche sperren nicht mehr den gesamten Anbieter. Alte globale Timeout-Sperren ignorieren; alternative Episodensuche zeitlich und nach Seitenzahl begrenzen und bei unvollständiger Prüfung keine andere Folge zuordnen.
+- Quellen-Cache: bei ausgelassenen oder fehlgeschlagenen Anbietern den unvollständigen Stand kennzeichnen. Nach Ende einer echten Anbietersperre neu suchen, reine Suchzeitlimits nach einer Minute erneut prüfen; vollständige Listen behalten ihre normale Laufzeit.
+- Movie2K: Serien anhand angeforderter IMDb-ID und belegbarer Anbieter-/Stream-Identität prüfen. Ohne ID ist ein passendes explizites Serienjahr erforderlich; Titel und Staffel allein reichen nicht. Verhindert die Verwechslung von Scrubs (2026) mit Scrubs (2001).
+
+xVAULT 2026.11.17.3 (Nightly)
+Entwickler: mojomedia1812
+
+- Persönlicher Startbereich: Aus / nur Mein xVAULT (Standard) / zusätzliche Hauptseiten-Vorschau. Einzelne Bereiche schaltbar, doppelte Vorschau aus dem persönlichen Menü entfernt.
+- Einheitliche Gesehen-/Ungesehen-, Ausblenden- und Fortschrittsaktionen in allen Medienansichten; Positionen und Status konsistent in Kodi-ListItems anzeigen.
+- Wiedergabedaten gezielt verwalten: ausgeblendete Titel wieder anzeigen, Positionen bzw. Gesehen-Status mit Bestätigung und Sicherung zurücksetzen, lokalen Radioverlauf leeren. Favoriten und Konten erhalten.
+- Zurücksetzungen als dauerhafte Sync-Änderung mit neuer Sitzung vormerken; verspätete alte Wiedergaben dürfen den gelöschten Fortschritt nicht wiederherstellen. Erneutes Fortschrittstracking nach Ungesehen-Markierung korrigiert.
+- Direkte Löschzugriffe auf Kodis Videodatenbank entfernt. Bibliotheksstatus und Positionen über JSON-RPC und eindeutige Inhalts-IDs mit xVAULT verbinden, Änderungen per Kodi-Benachrichtigung übernehmen.
+- Megakino: bei Serien die angeforderte Staffel mit Titel und Seitenadresse abgleichen. Treffer anderer Staffeln auslassen und widersprüchliche Detailseiten nicht als gewünschte Folge anbieten.
+- SerienStream: stabile Verweise auf Episodenseite, Hoster, Link-ID und Sprache zwischenspeichern. Den kurzlebigen Weiterleitungslink erst bei Auswahl frisch laden und Episodennummer sowie Hoster/Sprache erneut prüfen.
+- Quellen-Cache: einzelne alte kurzlebige Redirects entfernen, statt eine gesamte Liste mit weiteren stabilen Quellen zu verwerfen. Quellenlisten bleiben im RAM und auf Datenträger nutzbar; getrennte Staffeln haben getrennte Cache-Schlüssel.
+
+xVAULT 2026.11.17.1 (Release)
+Entwickler: mojomedia1812
+
+- Stabiler Release mit dem vollständigen geprüften Funktionsstand der Nightly 2026.11.16.5. Alle Erweiterungen seit Release 2026.11.01.1 enthalten; Nightly-Kanal bleibt getrennt.
+- Mein xVAULT: persönlicher Startbereich mit Weiterschauen, nächster Serienfolge, zuletzt gehörten Sendern, Radiofavoriten und Serien-Radar direkt beim Einstieg.
+- Gerätewechsel mit Wiedergabeposition: Fortschritt über stabile Inhalts-IDs und den vorhandenen Geräte-Sync übertragen, lokale Zwischenstände regelmäßig sichern und konkurrierende Wiedergaben getrennt behandeln.
+- Serien-Radar: vorgemerkte Serien auf neue Folgen prüfen, Ergebnisse zwischenspeichern und zeitlich begrenzt nach gemeldeten deutschen Quellen suchen. Anbieterangaben bestätigen nicht die tatsächliche Tonspur.
+- Radio-Hörbereich: Einschlaftimer über Kodi, direkter Start der Lieblingssender und bevorzugter Modus aus den sieben xVAULT-Visuals je Sender. Bestehende Visuals-Pakete für Windows, Android und Fire OS bleiben verfügbar.
+- Systemcheck: Updatezustand, Originalstatus, Geräte-Sync, Erreichbarkeit und Abhängigkeiten zentral mit passenden Hilfs- und Reparaturaktionen anzeigen.
+- Movie2k2 ausschließlich bei Filmen nutzen, auch bei alten Quellenkontexten und direkten Aufrufen. Technische Qualitätszusätze verhindern keine korrekte Filmzuordnung mehr.
+- Collections: bei Standardaktion Verzeichnis die Quellenliste ohne vorzeitigen Kodi-Wiedergabeversuch öffnen.
+- Defekte Quellen einzeln zwischenspeichern statt ganze Hoster zu sperren. Gelöschte Uploads und vorübergehende Netzwerkfehler unterschiedlich behandeln; gespeicherte Quellen und Ersatzversuche berücksichtigen die Sperre.
+- Unterbrochene Film-/Serienstreams mit derselben frisch aufgelösten Quelle an der letzten Position fortsetzen. Maximal zwei Versuche, begrenzte Wartezeiten und abbrechbarer Dialog; unter Wiedergabe abschaltbar.
+- Signature: achtsekündiges xVAULT-Startvideo, unter Schnellstart abschaltbar. Keine Unterbrechung laufender Medien und kein erneuter Start bei Zurück-Navigation; automatische Untertitelsuche für diesen Clip unterdrücken.
+- Einschalten: vollständige Titel-, Jahres- und Detailseiten-Metadaten zur Filmidentität auswerten, korrekte Quellen bestätigen und widersprüchliche Treffer weiterhin ausschließen.
+- Direkten Wechsel zwischen laufenden Filmen und Folgen absichern: alte Player dürfen das neue Video weder verschieben oder stoppen noch alte Quellen neu starten. Den UUID-Startfehler der Nightly 2026.11.16.3 beheben; VOE und Byse mit Resident Evil, Matchbox und The Fix lokal geprüft.
+
+xVAULT 2026.11.16.5 (Nightly)
+Entwickler: mojomedia1812
+
+- Film-/Serienstart nach erfolgreicher Quellenauflösung reparieren. Nightly 2026.11.16.3 konnte wegen eines verdeckten uuid-Imports keine Wiedergabe starten; der vollständige Startpfad ist nun zusätzlich mit und ohne angemeldeten Geräte-Sync geprüft.
+- Resident Evil, Matchbox und The Fix im lokalen Kodi über VOE und Byse geprüft, einschließlich der auf der Webseite deutsch markierten Byse-Links. Die Absicherung des direkten Wiedergabewechsels bleibt enthalten.
+- Identischer Programmcode zum lokal geprüften privaten Testbuild 2026.11.16.4; öffentliche Freigabe als höhere Nightly.
+
+xVAULT 2026.11.16.3 (Nightly)
+Entwickler: mojomedia1812
+
+- Direkten Wechsel zwischen laufenden Filmen und Folgen absichern: Der bisherige Player darf die neue Wiedergabe weder verschieben oder stoppen noch seine alte Quelle wiederaufnehmen oder die Navigation zurücksetzen.
+- Fortschritt pro Wiedergabesitzung getrennt halten. Verspätete Kodi-Ereignisse und das asynchrone Öffnen des neuen Videos berücksichtigen.
+
+xVAULT 2026.11.16.2 (Nightly)
+Entwickler: mojomedia1812
+
+- Unterbrochene Film-/Serienstreams automatisch wiederaufnehmen: dieselbe gewählte Quelle frisch auflösen und an der letzten Position fortsetzen. Maximal zwei Versuche je Sitzung; Stoppen, Abbrechen, andere neu gestartete Videos und reguläre Enden werden berücksichtigt. Unter Wiedergabe abschaltbar.
+- Signature: bereitgestelltes achtsekündiges xVAULT-Startvideo mit Ton. Unter Schnellstart als Signature abschaltbar. Kein Doppelstart beim Zurückgehen oder Menüaufbau; bestehende Medien werden nicht unterbrochen. Automatische Untertitelsuche nur für diesen Clip unterdrücken.
+- Einschalten: vollständigen Anbietertitel und Jahr sowie Detailseiten-Metadaten an die zentrale Filmidentitätsprüfung übergeben. Passende Quellen bestätigt, widersprüchliche Jahre/IMDb-IDs und bloße Titelpräfixe ausgeschlossen. Suchbegriffe korrekt kodieren und weitere passende Kandidaten bei fehlerhafter Detailseite prüfen.
+
+xVAULT 2026.11.15.2 (Nightly)
+Entwickler: mojomedia1812
+
+- Collections: Bei Standardaktion Verzeichnis die Quellenliste ohne vorzeitigen Kodi-Wiedergabeversuch öffnen. Dialog und Autoplay bleiben verfügbar.
+- Fehlerhafte Quellen einzeln statt eines ganzen Hosters sperren; andere Uploads desselben Hosters bleiben verfügbar.
+- Eindeutige Löschmeldungen 24 Stunden, HTTP 404/410 30 Minuten und vorübergehende Netzwerk-, TLS- oder Serverfehler fünf Minuten speichern. Erkannte Fehler nicht wiederholt mit denselben Resolvern versuchen; auch gespeicherte Quellen und Ersatzquellen beachten die Sperre.
+- Gleichzeitige Fehlermeldungen aus Autoplay-Prefetch sicher verarbeiten. Zertifikatsprüfung bleibt aktiv. Gelöschte Dateien und externe Server werden dadurch nicht repariert.
+
+xVAULT 2026.11.07.2 (Nightly)
+Entwickler: mojomedia1812
+
+- Movie2k2 ausschließlich für Filme verwenden. Bei Serien, Episoden und Specials den Anbieter vor dem Start der Quellensuche auslassen; auch gespeicherte Quellen und alte Serien-Wiedergabeeinträge können die Einschränkung nicht umgehen. Direkte Aufrufe und der Legacy-Scraper beachten dieselbe Regel.
+- Anbieter in den Einstellungen als „Movie2k2 (nur Filme)“ kennzeichnen. Die Filmsuche und andere Serienanbieter bleiben verfügbar.
+- Movie2k2: den technischen Zusatz „Qualität:“ aus dem erkannten Filmkopf entfernen, damit passende Filmquellen nicht irrtümlich an der Titelprüfung scheitern. Widersprüchliche IDs und Jahre weiterhin ausschließen.
+
 xVAULT 2026.11.01.1 (Release)
 Entwickler: mojomedia1812
 

@@ -21,6 +21,13 @@ from resources.lib import control
 params = dict(control.parse_qsl(control.urlsplit(sys.argv[2]).query))
 
 action = params.get('action')
+_signature_request = ''
+if action is None or action == 'root':
+    try:
+        from resources.lib import signature
+        _signature_request = signature.capture_start()
+    except Exception:
+        pass
 name = params.get('name')
 table = params.get('table')
 title = params.get('title')
@@ -135,6 +142,39 @@ if action is None or action == 'root':
         control.infoDialog('Startmenue konnte nicht geladen werden', icon='ERROR', time=4000)
         _finish_action()
 
+    try:
+        from resources.lib import signature
+        signature.play_on_start(_signature_request)
+    except Exception as exc:
+        _log_startup_warning('signature: %s' % type(exc).__name__)
+
+elif action in ('personalHome', 'personalContinue', 'personalNext', 'seriesRadar', 'radarToggle', 'radarRefresh', 'radarSources', 'personalPlay', 'personalInfo'):
+    from resources.lib import personal
+    if action == 'personalHome':
+        personal.home()
+    elif action in ('personalContinue', 'personalNext', 'seriesRadar'):
+        personal.show(action)
+    elif action == 'personalPlay':
+        personal.play(json.loads(params.get('sysmeta') or '{}'))
+    elif action == 'radarToggle':
+        personal.toggle(json.loads(params.get('sysmeta') or '{}'))
+    elif action == 'radarRefresh':
+        personal.request_refresh(force=True)
+        control.infoDialog('SerienprÃ¼fung angefordert; Ergebnisse erscheinen im Hintergrund.')
+    elif action == 'radarSources':
+        personal.source_check(params.get('id'))
+    else:
+        control.infoDialog('Fortschritt wird bei Wiedergabe gespeichert. Serien im Serien-KontextmenÃ¼ vormerken.')
+
+elif action in ('systemCheck', 'systemNetwork', 'systemRepairDependencies'):
+    from resources.lib import system_check
+    if action == 'systemCheck':
+        system_check.home()
+    elif action == 'systemNetwork':
+        system_check.network()
+    else:
+        system_check.repair_dependencies()
+
 elif action == 'pluginInfo':
     from resources.lib import supportinfo
     supportinfo.pluginInfo()
@@ -195,7 +235,7 @@ elif action == 'tvNavigator':
 
 elif action in ('radioNavigator', 'radioGenres', 'radioFamilies', 'radioList', 'radioSearch',
                 'radioFavorites', 'radioRecent', 'radioPlay', 'radioFavoriteToggle',
-                'radioVote', 'radioInfo', 'radioSort', 'radioRefresh', 'radioAbout'):
+                'radioVote', 'radioInfo', 'radioSort', 'radioRefresh', 'radioAbout', 'radioPreset', 'radioSleep', 'radioSleepExpire'):
     from resources.lib import radio
     radio.dispatch(action, params)
     if action not in ('radioNavigator', 'radioGenres', 'radioFamilies', 'radioList',
@@ -349,7 +389,9 @@ elif action in ('sendToJD', 'sendToJD2', 'sendToMyJD', 'sendToPyLoad'):
             cJDownloaderHandler().sendToJDownloader(url)
         elif action == 'sendToJD2':
             from resources.lib.handler.jdownloader2Handler import cJDownloader2Handler
-            cJDownloader2Handler().sendToJDownloader2(url)
+            from resources.lib import sources
+            metadata = sources.sources()._readSourceContext(params.get('context'))
+            cJDownloader2Handler().sendToJDownloader2(url, metadata=metadata, source=item, name=name)
         elif action == 'sendToMyJD':
             from resources.lib.handler.myjdownloaderHandler import cMyJDownloaderHandler
             cMyJDownloaderHandler().sendToMyJDownloader(url, name, source_url)
@@ -360,7 +402,7 @@ elif action in ('sendToJD', 'sendToJD2', 'sendToMyJD', 'sendToPyLoad'):
 elif action == 'mediaInfo':
     import xbmcgui
     dialog = xbmcgui.DialogProgress()
-    dialog.create('Medien-Info', 'Löse Stream-URL auf...')
+    dialog.create('Medien-Info', 'LÃ¶se Stream-URL auf...')
     dialog.update(0)
     from resources.lib import sources
     sources.sources().mediaInfo(source, dialog)
@@ -491,21 +533,25 @@ elif action == 'playTrailer':
     except Exception:
         control.infoDialog('Trailer-Suche fehlgeschlagen', sound=True, icon='WARNING')
 
+elif action == 'playbackManage':
+    from resources.lib import playback_state
+    playback_state.manage()
+
+elif action == 'playbackAction':
+    from resources.lib import playback_state
+    playback_state.dispatch(params)
+    _finish_action()
+
 elif action == 'UpdatePlayCount':
-    from resources.lib import playcountDB
-    playcountDB.UpdatePlaycount(params)
+    import ast
+    from resources.lib import playback_state
+    raw = params.get('meta') or '{}'
     try:
-        from resources.lib import trakt
-        trakt.update_watch_status_from_params(params, silent=True)
-    except Exception:
-        pass
-    try:
-        from resources.lib.sync import binge_sync
-        binge_sync.update_watch_status_from_params(params, push=False)
-        binge_sync.push_local(silent=True)
-    except Exception:
-        pass
-    control.execute('Container.Refresh')
+        meta = json.loads(raw)
+    except (ValueError, TypeError):
+        meta = ast.literal_eval(raw)
+    playback_state.dispatch({'operation': 'watched' if str(params.get('playCount')) == '1' else 'unwatched', 'sysmeta': json.dumps(meta)})
+    _finish_action()
 
 elif action == 'listings':
     from resources.lib.indexers import listings

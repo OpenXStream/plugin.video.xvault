@@ -3,9 +3,8 @@
 #2021-11-22
 #edit 2025-03-02
 
-import sys, re, json, time
-import hashlib,os,codecs
-from sqlite3 import dbapi2 as database
+import sys, re, json, time, threading
+import hashlib,os,codecs,uuid
 import xbmc, xbmcplugin
 from resources.lib.control import py2_encode, translatePath, executebuiltin
 from resources.lib import log_utils, control, playcountDB, playback_settings, provider_logins, watch_progress
@@ -24,6 +23,8 @@ PLAYBACK_START_TIMEOUT = 45
 PLAYBACK_STALL_TIMEOUT = 90
 ANDROID_NAVIGATION_RESTORE_DELAY = 8
 CONTAINER_IDLE_TIMEOUT = 18
+PLAYBACK_OWNER = 'plugin.video.xvault.playback.owner'
+PLAYBACK_INTENT = 'plugin.video.xvault.playback.intent'
 
 
 def _addon_enabled(addon_id):
@@ -62,14 +63,29 @@ class player(xbmc.Player):
         self.restore_navigation_pending = False
         self.restore_position_pending = False
         self._last_container_restore_updated = False
+        self._playback_token = None
+        self._intent_token = None
+        self._superseded = False
         self.isdebug = True if control.getSetting('status.debug') == 'true' else False
 
 
-    def run(self, title, url, meta):
+    def run(self, title, url, meta, refresh_source=None):
         from resources.lib import distribution
         distribution.checkpoint('player-start')
         import xbmc
         try:
+            self._intent_token = uuid.uuid4().hex
+            control.window.setProperty(PLAYBACK_INTENT, self._intent_token)
+            from resources.lib.playback_recovery import RecoveryState
+            self._recovery = RecoveryState()
+            self._refresh_source = refresh_source
+            self._recovery_pending = None
+            self._recovery_internal_stop = False
+            self._recovering = False
+            self._recovery_open_failed = False
+            self._recovery_open_requested = False
+            self._user_stopped = False
+            self._active_stream_url = ''
             self.meta = control.sanitizeMetaArtwork(meta)
             meta = self.meta
             self.mediatype = meta['mediatype']
@@ -104,7 +120,6 @@ class player(xbmc.Player):
             self._sync_watch_recorded = False
             self._sync_checkpoint_at = time.monotonic()
             try:
-                import uuid
                 from resources.lib.sync import engine, binge_sync, storage
                 if storage.is_enabled() and storage.is_logged_in():
                     self._sync_session = str(uuid.uuid4())
@@ -119,13 +134,9 @@ class player(xbmc.Player):
                     self._sync_watch_base = engine.playback_base(key, 'watch')
             except Exception as exc:
                 log_utils.log('xVAULT sync: pre-playback sync pending: %s' % exc, log_utils.LOGWARNING)
+            from resources.lib.sync import binge_sync
+            binge_sync.prepare_resume(meta, self.name, self.year)
             self.offset = bookmarks().get(self.name, self.year)
-
-            from glob import glob
-            os.chdir(os.path.join(control.translatePath('special://database/')))
-            self.videoDB = os.path.join(control.translatePath('special://database/'), sorted(glob("MyVideos*.db"), reverse=True)[0])
-
-            self.fileID = self.getVideoDB()
 
             plot = control.unquote(meta['plot']) if 'plot' in meta else ''
 
@@ -146,58 +157,126 @@ class player(xbmc.Player):
                 if self.episode != None:
                     Info.setdefault('Episode', self.episode)
 
-            item = control.item(label=self.playback_name)
-
-            # TS: video/mp2t
-            # HLS: application/x-mpegURL or application/vnd.apple.mpegurl
-            # Dash: application/dash+xml
-            kodiver = int(xbmc.getInfoLabel("System.BuildVersion").split(".")[0])
-            stream_probe_url = url.split('|', 1)[0].split('?', 1)[0].lower()
-            is_hls_manifest = ".m3u" in stream_probe_url or re.search(r'/playlist/\d+(?:/|$)', stream_probe_url) != None
-            is_dash_manifest = '.mpd' in stream_probe_url
-            if is_hls_manifest or is_dash_manifest:
-                adaptive_enabled = _addon_enabled("inputstream.adaptive")
-                if not adaptive_enabled and is_dash_manifest:
-                    log_utils.log('DASH playback requested without enabled InputStream Adaptive', log_utils.LOGWARNING)
-                if adaptive_enabled:
-                    item.setProperty("inputstream", "inputstream.adaptive")
-                    if is_dash_manifest:
-                        if kodiver < 21: item.setProperty('inputstream.adaptive.manifest_type', 'mpd')
-                        item.setMimeType('application/dash+xml')
-                    else:
-                        if kodiver < 21: item.setProperty('inputstream.adaptive.manifest_type', 'hls')
-                        # item.setMimeType("application/vnd.apple.mpegurl")
-                        item.setMimeType('application/x-mpegURL')
-                else:
-                    item.setMimeType('application/dash+xml' if is_dash_manifest else 'application/x-mpegURL')
-                item.setContentLookup(False)
-                if adaptive_enabled and '|' in url:
-                    original_url = url
-                    stream_url, strhdr = url.split('|', 1)
-                    item.setProperty('inputstream.adaptive.common_headers', strhdr)
-                    item.setProperty('inputstream.adaptive.stream_headers', strhdr)
-                    if kodiver > 19: item.setProperty('inputstream.adaptive.manifest_headers', strhdr)
-                    if is_hls_manifest and self._needsManifestHeadersInPath(stream_url):
-                        self._setHlsKeyHeaders(item, strhdr, kodiver)
-                    # Vixcloud lehnt Kodis ersten Manifest-Zugriff ohne die Pipe-Header ab.
-                    url = original_url if self._needsManifestHeadersInPath(stream_url) else stream_url
-
-            item.setPath(url)
-            try:
-                item.setArt({'poster': control.posterArtwork(meta.get('poster'), meta.get('cover_url'))})
-                item.setInfo(type='Video', infoLabels=Info)
-            except:
-                pass
-            item.setProperty('IsPlayable', 'true')
-
-            if int(sys.argv[1]) > 0:
-                xbmcplugin.setResolvedUrl(int(sys.argv[1]), True, item)
-            else:
-                xbmc.Player().play(url, item)
+            self._stream_info = Info
+            if self._openStream(url, initial=True) is False:
+                return True  # A newer playback request superseded this one.
             return self.keepPlaybackAlive()
         except Exception as e:
             log_utils.log('Playback start failed: %s' % str(e), log_utils.LOGERROR)
             return False
+
+    def _openStream(self, url, initial=False):
+        if initial or not getattr(self, '_playback_token', None):
+            if not self._claimPlaybackOwnership():
+                return False
+        elif not self._hasPlaybackOwnership():
+            self._retirePlayback()
+            return False
+        meta, Info = self.meta, self._stream_info
+        item = control.item(label=self.playback_name)
+
+        # TS: video/mp2t
+        # HLS: application/x-mpegURL or application/vnd.apple.mpegurl
+        # Dash: application/dash+xml
+        kodiver = int(xbmc.getInfoLabel("System.BuildVersion").split(".")[0])
+        stream_probe_url = url.split('|', 1)[0].split('?', 1)[0].lower()
+        is_hls_manifest = ".m3u" in stream_probe_url or re.search(r'/playlist/\d+(?:/|$)', stream_probe_url) != None
+        is_dash_manifest = '.mpd' in stream_probe_url
+        if is_hls_manifest or is_dash_manifest:
+            adaptive_enabled = _addon_enabled("inputstream.adaptive")
+            if not adaptive_enabled and is_dash_manifest:
+                log_utils.log('DASH playback requested without enabled InputStream Adaptive', log_utils.LOGWARNING)
+            if adaptive_enabled:
+                item.setProperty("inputstream", "inputstream.adaptive")
+                if is_dash_manifest:
+                    if kodiver < 21: item.setProperty('inputstream.adaptive.manifest_type', 'mpd')
+                    item.setMimeType('application/dash+xml')
+                else:
+                    if kodiver < 21: item.setProperty('inputstream.adaptive.manifest_type', 'hls')
+                    # item.setMimeType("application/vnd.apple.mpegurl")
+                    item.setMimeType('application/x-mpegURL')
+            else:
+                item.setMimeType('application/dash+xml' if is_dash_manifest else 'application/x-mpegURL')
+            item.setContentLookup(False)
+            if adaptive_enabled and '|' in url:
+                original_url = url
+                stream_url, strhdr = url.split('|', 1)
+                item.setProperty('inputstream.adaptive.common_headers', strhdr)
+                item.setProperty('inputstream.adaptive.stream_headers', strhdr)
+                if kodiver > 19: item.setProperty('inputstream.adaptive.manifest_headers', strhdr)
+                if is_hls_manifest and self._needsManifestHeadersInPath(stream_url):
+                    self._setHlsKeyHeaders(item, strhdr, kodiver)
+                # Vixcloud lehnt Kodis ersten Manifest-Zugriff ohne die Pipe-Header ab.
+                url = original_url if self._needsManifestHeadersInPath(stream_url) else stream_url
+
+        item.setPath(url)
+        try:
+            item.setArt({'poster': control.posterArtwork(meta.get('poster'), meta.get('cover_url'))})
+            item.setInfo(type='Video', infoLabels=Info)
+        except:
+            pass
+        item.setProperty('IsPlayable', 'true')
+        # Kodi applies the offset before decoding. This also works on Kodi 21
+        # when a replacement stream's AV callback is delayed or missing.
+        self._resume_via_item = getattr(self, '_recovering', False)
+        if self._resume_via_item:
+            item.setProperty('StartOffset', str(self.offset))
+
+        if not self._hasPlaybackOwnership():
+            self._retirePlayback()
+            return False
+        self._active_stream_url = url
+        if initial and int(sys.argv[1]) > 0:
+            xbmcplugin.setResolvedUrl(int(sys.argv[1]), True, item)
+        else:
+            xbmc.Player().play(url, item)
+
+    def _claimPlaybackOwnership(self):
+        token = getattr(self, '_intent_token', None)
+        if token and control.window.getProperty(PLAYBACK_INTENT) != token:
+            self._retirePlayback()
+            return False
+        if not token:
+            token = uuid.uuid4().hex
+            self._intent_token = token
+            control.window.setProperty(PLAYBACK_INTENT, token)
+        self._playback_token = token
+        control.window.setProperty(PLAYBACK_OWNER, token)
+        return True
+
+    def _hasPlaybackOwnership(self):
+        token = getattr(self, '_playback_token', None)
+        return (not getattr(self, '_superseded', False) and bool(token)
+                and control.window.getProperty(PLAYBACK_OWNER) == token)
+
+    def _retirePlayback(self):
+        # Keep A's last sampled progress. Never read B's time, stop B, or
+        # schedule A's navigation/recovery after ownership has moved on.
+        self._superseded = True
+        self._user_stopped = True
+        self._recovery_pending = None
+        self.restore_navigation_pending = False
+        self.restore_position_pending = False
+        if not self.streamFinished:
+            self._finishPlayback(False, playback_ended=False)
+        self.streamFinished = True
+
+    def _acceptPlaybackCallback(self):
+        if not getattr(self, '_playback_token', None):
+            return False  # This player is still preparing its own stream.
+        if not self._hasPlaybackOwnership():
+            self._retirePlayback()
+            return False
+        if not self.playback_started:
+            # Kodi still exposes A while the asynchronous open of B is pending.
+            # Its final callbacks must neither finish B nor make B adopt A.
+            if not self.isPlaying() or not self._ownsRecoveryPlayback():
+                return False
+        if (getattr(self, '_owned_playing_file', None) and self.isPlaying()
+                and not self._ownsRecoveryPlayback()):
+            self._retirePlayback()
+            return False
+        return not self.streamFinished
 
     def _playbackLabel(self, name, meta):
         try:
@@ -263,9 +342,12 @@ class player(xbmc.Player):
         if self.isdebug: log_utils.log('Start - keepPlaybackAlive', log_utils.LOGINFO)
         started = False
         for i in range(0, PLAYBACK_START_TIMEOUT):
+            if not self._hasPlaybackOwnership():
+                self._retirePlayback()
+                return True
             if self.streamFinished:
                 break
-            if self.isPlayingVideo():
+            if self.isPlayingVideo() and self._ownsRecoveryPlayback():
                 started = True
                 self.playback_started = True
                 break
@@ -294,18 +376,40 @@ class player(xbmc.Player):
         last_position = -1.0
         last_progress_at = time.time()
         while (not monitor.abortRequested()) & (not self.streamFinished):
+            if not self._ownsRecoveryPlayback():
+                self._retirePlayback()
+                break
+            if getattr(self, '_recovery_pending', None):
+                if self._tryRecovery(monitor):
+                    stopped_without_callback = 0
+                    last_position = self.currentTime
+                    last_progress_at = time.time()
+                    continue
+                self.playback_failed = not self._user_stopped
+                self.currentTime, self.totalTime = self._recovery.position, self._recovery.duration
+                self._finishPlayback(True, playback_ended=False)
+                if self.playback_failed:
+                    control.infoDialog('Stream konnte nicht fortgesetzt werden. Wiedergabeposition gespeichert.',
+                                       icon='WARNING', time=5000)
+                break
             if self.isPlayingVideo():
                 stopped_without_callback = 0
-                self.totalTime = self.getTotalTime()
-                self.currentTime = self.getTime()
+                self._safePlayerTotal()
+                self._safePlayerTime()
+                self._recovery.observe(self.currentTime, self.totalTime)
                 if time.monotonic() - getattr(self, '_sync_checkpoint_at', 0) >= 30:
                     self._syncCheckpoint()
                 if self._isPlaybackPaused():
                     last_progress_at = time.time()
-                elif self.currentTime > last_position + 0.25:
+                # A backward seek establishes a new progress baseline. Keeping
+                # the old high-water mark would falsely report a 90s stall
+                # while the user is watching an earlier part of the video.
+                elif abs(self.currentTime - last_position) > 0.25:
                     last_position = self.currentTime
                     last_progress_at = time.time()
                 elif time.time() - last_progress_at >= PLAYBACK_STALL_TIMEOUT:
+                    if self._requestRecovery('stall'):
+                        continue
                     self.playback_failed = True
                     self.streamFinished = True
                     log_utils.log(
@@ -328,11 +432,124 @@ class player(xbmc.Player):
                     log_utils.log('Playback ohne Stop-Callback beendet: %s' % getattr(self, 'playback_name', ''), log_utils.LOGWARNING)
                     self._finishPlayback(True, playback_ended=False)
                     break
-            monitor.waitForAbort(3)
+            monitor.waitForAbort(1)
 
         self._runDeferredNavigationRestore()
         if self.isdebug: log_utils.log('Ende - keepPlaybackAlive', log_utils.LOGINFO)
-        return not self.playback_failed
+        # Once playback has started, never switch to a different upload after
+        # a mid-stream failure. Recovery owns the error and saved position.
+        return self.playback_started or not self.playback_failed
+
+    def _requestRecovery(self, reason):
+        if not self._hasPlaybackOwnership():
+            return False
+        state = getattr(self, '_recovery', None)
+        if (not state or not callable(getattr(self, '_refresh_source', None))
+                or control.getSetting('playback.recovery.enabled') == 'false'
+                or not state.interrupted(reason, getattr(self, 'mediatype', None),
+                                         getattr(self, '_user_stopped', False))):
+            return False
+        self._recovery_pending = reason
+        return True
+
+    def _ownsRecoveryPlayback(self):
+        if not self._hasPlaybackOwnership():
+            return False
+        try:
+            if not self.isPlaying():
+                return True
+            actual = self.getPlayingFile().split('|', 1)[0]
+            return actual in (self._active_stream_url.split('|', 1)[0],
+                              getattr(self, '_owned_playing_file', '').split('|', 1)[0])
+        except Exception:
+            return False
+
+    def _tryRecovery(self, monitor):
+        state = self._recovery
+        target = state.position
+        reason = self._recovery_pending
+        self._recovery_pending = None
+        self._recovering = True
+        recovered = False
+        dialog = control.progressDialog
+        try:
+            dialog.create(control.addonName, 'Stream unterbrochen – Quelle wird neu aufgelöst …')
+            while state.begin():
+                def cancelled():
+                    if monitor.abortRequested() or self._user_stopped or dialog.iscanceled():
+                        self._user_stopped = True
+                        return True
+                    if not self._ownsRecoveryPlayback():
+                        self._user_stopped = True
+                        return True
+                    return False
+                if cancelled():
+                    return False
+                self._recovery_open_requested = False
+                log_utils.log('Stream-Wiederaufnahme: Versuch %s / %s, Grund %s, Position %.1fs' %
+                              (state.attempts, state.MAX_ATTEMPTS, reason, target), log_utils.LOGINFO)
+                self._syncCheckpoint(completed=False)
+                self._recovery_internal_stop = True
+                if self.isPlaying():
+                    self.stop()
+                    monitor.waitForAbort(.25)
+                self._recovery_internal_stop = False
+                result = []
+                def refresh():
+                    try:
+                        result.append(self._refresh_source())
+                    except Exception:
+                        result.append(None)
+                worker = threading.Thread(target=refresh, name='xvault-stream-recovery', daemon=True)
+                worker.start()
+                deadline = time.monotonic() + state.RESOLVE_TIMEOUT
+                while worker.is_alive() and time.monotonic() < deadline:
+                    if cancelled():
+                        return False
+                    monitor.waitForAbort(.1)
+                if cancelled():
+                    return False
+                # A timed-out worker may finish later, but never gets to start
+                # playback or mutate this attempt's result/state.
+                if worker.is_alive():
+                    return False
+                url = result[0] if result else None
+                if not url or url in ('close://', 'abort://'):
+                    continue
+                self.offset = str(target)
+                self._recovery_av_started = False
+                self._recovery_open_failed = False
+                self._recovery_open_requested = True
+                self._openStream(url, initial=False)
+                deadline = time.monotonic() + PLAYBACK_START_TIMEOUT
+                while time.monotonic() < deadline and not self._recovery_open_failed:
+                    if cancelled():
+                        return False
+                    if self.isPlayingVideo():
+                        try:
+                            position = self.getTime()
+                            if target - .5 <= position <= target + 5:
+                                self.currentTime = position
+                                self.playback_failed = False
+                                log_utils.log('Stream-Wiederaufnahme erfolgreich bei %.1fs' % position,
+                                              log_utils.LOGINFO)
+                                recovered = True
+                                return True
+                        except Exception:
+                            pass
+                    monitor.waitForAbort(.1)
+                self._recovery_open_requested = False
+            return False
+        finally:
+            self._recovery_internal_stop = False
+            self._recovery_open_requested = False
+            # Stop only our failed replacement, never a newly selected video.
+            if not recovered and self._ownsRecoveryPlayback():
+                self._recovery_internal_stop = True
+                self._stopFailedPlayback()
+                self._recovery_internal_stop = False
+            self._recovering = False
+            dialog.close()
 
     def _closePlaybackBusyDialogs(self):
         try:
@@ -343,6 +560,8 @@ class player(xbmc.Player):
             pass
 
     def _stopFailedPlayback(self):
+        if not self._ownsRecoveryPlayback():
+            return
         try:
             if self.isPlaying():
                 self.stop()
@@ -367,11 +586,34 @@ class player(xbmc.Player):
 
 
     def onAVStarted(self):
+        if not self._acceptPlaybackCallback():
+            return
+        if getattr(self, '_recovering', False):
+            try:
+                if (not self._recovery_open_requested or
+                        self.getPlayingFile().split('|', 1)[0] != self._active_stream_url.split('|', 1)[0]):
+                    self._user_stopped = True
+                    return
+            except Exception:
+                self._user_stopped = True
+                return
         if self.isdebug: log_utils.log('Start - onAVStarted', log_utils.LOGINFO)
         self.playback_started = True
+        if not getattr(self, '_recovering', False):
+            try:
+                from resources.lib import playback_state
+                playback_state.started(self.meta)
+            except Exception as exc:
+                log_utils.log('xVAULT playback visibility: ' + type(exc).__name__, log_utils.LOGWARNING)
         self._telemetryEvent('playback_started')
         control.execute('Dialog.Close(all,true)')
-        if not self.offset == '0': self.seekTime(float(self.offset))
+        try:
+            self._owned_playing_file = self.getPlayingFile()
+        except Exception:
+            pass
+        if not self.offset == '0' and not getattr(self, '_resume_via_item', False):
+            self.seekTime(float(self.offset))
+        self._recovery_av_started = True
         self.idleForPlayback()
         if control.getSetting('subtitles') == 'true':
             subtitles().get(self.name, self.imdb, self.season, self.episode)
@@ -382,38 +624,66 @@ class player(xbmc.Player):
         if self.isdebug: log_utils.log('Ende - onAVStarted', log_utils.LOGINFO)
 
     def onPlayBackPaused(self):
+        if not self._acceptPlaybackCallback():
+            return
         self._traktPause()
         self._syncCheckpoint()
 
     def _syncCheckpoint(self, completed=None):
-        if not getattr(self, '_sync_session', None):
-            return
+        self._safePlayerTime()
+        self._safePlayerTotal()
         self._sync_sequence += 1
         self._sync_checkpoint_at = time.monotonic()
         try:
             from resources.lib.sync import binge_sync
             binge_sync.record_playback(
                 self.meta, self.name, self.year, self.currentTime, self.totalTime,
-                completed=completed, push=True, session_id=self._sync_session,
+                completed=completed, push=bool(self._sync_session), session_id=self._sync_session,
                 base_revision=self._sync_base, sequence=self._sync_sequence,
                 watch_base_revision=self._sync_watch_base,
                 record_completion=not self._sync_watch_recorded)
+            from resources.lib import library_state
+            library_state.write(self.meta, completed=True if completed else None,
+                                position=0 if completed else self.currentTime, total=self.totalTime)
             if completed or (completed is None and watch_progress.is_completed_position(self.currentTime, self.totalTime)):
                 self._sync_watch_recorded = True
         except Exception as exc:
             log_utils.log('xVAULT sync: playback checkpoint pending: %s' % exc, log_utils.LOGWARNING)
 
     def onPlayBackResumed(self):
+        if not self._acceptPlaybackCallback():
+            return
         self._traktStart()
 
     def onPlayBackStopped(self):
+        if not self._acceptPlaybackCallback():
+            return
+        if getattr(self, '_recovery_internal_stop', False):
+            return
+        self._user_stopped = True
+        self._recovery_pending = None
         self._finishPlayback(True, playback_ended=False)
 
     def onPlayBackEnded(self):
+        if not self._acceptPlaybackCallback():
+            return
+        if getattr(self, '_recovering', False):
+            if self._recovery_open_requested:
+                self._recovery_open_failed = True
+            return
+        if self._requestRecovery('eof'):
+            return
         self._finishPlayback(not self.queue_playback or self.queue_last, playback_ended=True)
         if self.isdebug: log_utils.log('Ende - onPlayBackEnded', log_utils.LOGINFO)
 
     def onPlayBackError(self):
+        if not self._acceptPlaybackCallback():
+            return
+        if getattr(self, '_recovering', False):
+            self._recovery_open_failed = True
+            return
+        if self._requestRecovery('error'):
+            return
         log_utils.log('Playback-Fehler vor oder waehrend der Wiedergabe: %s' % getattr(self, 'playback_name', ''), log_utils.LOGWARNING)
         self.playback_failed = True
         self._telemetryEvent('playback_failed', 'player_error')
@@ -427,9 +697,8 @@ class player(xbmc.Player):
             self.streamFinished = True
             return
         if self.isdebug: log_utils.log('Start - onPlayBackStopped', log_utils.LOGINFO)
-        self.runVideoDB()
         self.streamFinished = True
-        completed = self._completed(playback_ended)
+        completed = False if self.playback_failed else self._completed(playback_ended)
         if completed:
             self.currentTime = self.totalTime if self.totalTime else self.currentTime
             if not self.watcher_control:
@@ -450,7 +719,7 @@ class player(xbmc.Player):
             trakt.record_playback(self.meta, self.currentTime, self.totalTime, completed=completed)
         except:
             pass
-        if restore_navigation:
+        if restore_navigation and self._hasPlaybackOwnership():
             if self.isdebug: log_utils.log('vor parentDir - onPlayBackStopped', log_utils.LOGINFO)
             self.restore_navigation_pending = True
             self.restore_position_pending = self._shouldRestoreListPosition()
@@ -466,6 +735,8 @@ class player(xbmc.Player):
 
 
     def _restoreSourceContainer(self):
+        if not self._hasPlaybackOwnership():
+            return False
         self._last_container_restore_updated = False
         path = str(getattr(self, 'container_path', '') or '').strip()
         if not self._isSafeXvaultContainerPath(path):
@@ -480,6 +751,8 @@ class player(xbmc.Player):
                 return False
 
             current_path = control.getInfoLabel('Container.FolderPath') or ''
+            if not self._hasPlaybackOwnership():
+                return False
             if current_path == path:
                 return True
 
@@ -525,6 +798,8 @@ class player(xbmc.Player):
             deadline = time.time() + timeout
             stable_checks = 0
             while time.time() < deadline and not monitor.abortRequested():
+                if not self._hasPlaybackOwnership():
+                    return False
                 busy = False
                 try:
                     busy = self.isPlaying() or \
@@ -548,6 +823,9 @@ class player(xbmc.Player):
 
 
     def _runDeferredNavigationRestore(self):
+        if not self._hasPlaybackOwnership():
+            self.restore_navigation_pending = self.restore_position_pending = False
+            return
         if not getattr(self, 'restore_navigation_pending', False):
             return
         self.restore_navigation_pending = False
@@ -558,9 +836,11 @@ class player(xbmc.Player):
             self.restore_position_pending = False
             return
         try:
+            if not self._hasPlaybackOwnership():
+                return
             self.parentDir()
         finally:
-            if getattr(self, 'restore_position_pending', False):
+            if self._hasPlaybackOwnership() and getattr(self, 'restore_position_pending', False):
                 try:
                     from resources.lib.utils import restoreListPosition
                     restoreListPosition(self.list_position, self.list_content, __name__)
@@ -589,6 +869,8 @@ class player(xbmc.Player):
 
 
     def _traktStart(self):
+        if not self._hasPlaybackOwnership():
+            return
         try:
             from resources.lib import trakt
             trakt.scrobble_start(self.meta, self._safePlayerTime(), self._safePlayerTotal())
@@ -597,6 +879,8 @@ class player(xbmc.Player):
 
 
     def _traktPause(self):
+        if not self._hasPlaybackOwnership():
+            return
         try:
             from resources.lib import trakt
             trakt.scrobble_pause(self.meta, self._safePlayerTime(), self._safePlayerTotal())
@@ -605,6 +889,8 @@ class player(xbmc.Player):
 
 
     def _safePlayerTime(self):
+        if not self._hasPlaybackOwnership() or not self._ownsRecoveryPlayback():
+            return self.currentTime
         try:
             self.currentTime = self.getTime()
         except:
@@ -613,6 +899,8 @@ class player(xbmc.Player):
 
 
     def _safePlayerTotal(self):
+        if not self._hasPlaybackOwnership() or not self._ownsRecoveryPlayback():
+            return self.totalTime
         try:
             self.totalTime = self.getTotalTime()
         except:
@@ -624,12 +912,16 @@ class player(xbmc.Player):
         refreshtime = 2
         restored_container_update = False
         control.sleep(refreshtime)
+        if not self._hasPlaybackOwnership():
+            return
         ccont = ''
         if playback_settings.get_mode() == '1': # Liste der Streams (Hosterliste) als Verzeichnis
             count = 0
             # prÃ¼fen ob Hosterliste aktiv ist - content ist da 'videos'
             for count in range(1, 25+1):
                 control.sleep(2)
+                if not self._hasPlaybackOwnership():
+                    return
                 ccont = control.getInfoLabel("Container.Content")
                 if ccont == 'videos': break
 
@@ -662,9 +954,13 @@ class player(xbmc.Player):
 
 
     def refreshContainer(self):
+        if not self._hasPlaybackOwnership():
+            return
         if self._isAndroidPlatform() and not self._waitForContainerNavigationIdle(0, 12):
             if self.isdebug:
                 log_utils.log(__name__ + ' - Container.Refresh uebersprungen: Kodi noch nicht idle', log_utils.LOGWARNING)
+            return
+        if not self._hasPlaybackOwnership():
             return
         if self.mediatype != 'movie':
             if not self._isSafeXvaultContainerPath(self.container_path):
@@ -675,28 +971,6 @@ class player(xbmc.Player):
             return
         control.execute('Container.Refresh')
 
-# keine EintrÃ¤ge fÃ¼r bookmarks und files in die Kodi DB 'MyVideos116.db' anlegen bzw. sofort lÃ¶schen
-    def runVideoDB(self):
-        idFile = self.getVideoDB()
-        if idFile != self.fileID:
-            self.removeVideoDB(idFile)
-
-    def getVideoDB(self):
-        dbcon = database.connect(self.videoDB)
-        dbcur = dbcon.cursor()
-        dbcur.execute("SELECT * FROM files")
-        match = dbcur.fetchall()
-        dbcon.close()
-        if match and len(match) > 0: idFile = len(match)
-        else: idFile = 0
-        return idFile
-
-    def removeVideoDB(self, idFile):
-        dbcon = database.connect(self.videoDB)
-        dbcur = dbcon.cursor()
-        dbcur.execute("DELETE FROM files WHERE idFile = '%s'" % idFile) # in DB vorhandener Trigger lÃ¶scht auch den bookmark
-        dbcon.commit()
-        dbcon.close()
 
 
 class subtitles:

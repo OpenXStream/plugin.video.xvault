@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html import unescape as html_unescape
 from urllib.parse import urlencode, urljoin, urlparse
 from resources.lib import log_utils, utils, control, playback_settings, hoster_compat, movie_identity
+from resources.lib import provider_scope
 from resources.lib.control import py2_decode, py2_encode, quote_plus, parse_qsl
 # from functools import reduce
 from resources.lib.control import getKodiVersion
@@ -33,7 +34,7 @@ _RESOLVEURL_PLUGIN_DOMAINS = None
 _RESOLVEURL_MODULE = None
 
 # für self.sysmeta - zur späteren verwendung als meta
-_params = dict(parse_qsl(sys.argv[2].replace('?',''))) if len(sys.argv) > 1 else dict()
+_params = dict(parse_qsl(sys.argv[2].replace('?',''))) if len(sys.argv) > 2 else dict()
 
 def _resolveurl():
     global _RESOLVEURL_MODULE
@@ -203,6 +204,11 @@ class sources:
     def get(self, params):
         data = json.loads(params['sysmeta'])
         self.mediatype = data.get('mediatype')
+        # Progress/library entries describe an individual episode; providers and
+        # the source cache use tvshow for all series searches, including S00.
+        # Keep the original episode metadata intact for playback and resume.
+        if self.mediatype in ('episode', 'season', 'tv'):
+            self.mediatype = 'tvshow'
         self.aliases = data.get('aliases') if 'aliases' in data else []
 
         title = py2_encode(data.get('title'))
@@ -211,6 +217,7 @@ class sources:
         imdb = data.get('imdb_id') if 'imdb_id' in data else data.get('imdbnumber') if 'imdbnumber' in data else None
         if not imdb and 'imdb' in data: imdb = data.get('imdb')
         tmdb = data.get('tmdb_id') if 'tmdb_id' in data else None
+        self.tmdb_id = tmdb
         #if tmdb and not imdb: print 'hallo' #TODO
         season = data.get('season') if 'season' in data else 0
         episode = data.get('episode') if 'episode' in data else 0
@@ -298,7 +305,7 @@ class sources:
 
             self._shutdownExecutor()
             from resources.lib.player import player
-            if not player().run(title, url, meta):
+            if not player().run(title, url, meta, refresh_source=self._recoveryResolver(getattr(self, 'selectedSourceItem', None))):
                 self.errorForSources('playback_start_failed')
         except Exception as e:
             log_utils.log('Error %s' % str(e), log_utils.LOGERROR)
@@ -369,6 +376,7 @@ class sources:
         meta = control.window.getProperty(self.metaProperty)
         meta = json.loads(meta)
         source_context = self._writeSourceContext(meta)
+        playback_meta = dict(meta)
 #TODO
         if meta['mediatype'] == 'movie':
             # downloads = True if control.getSetting('downloads') == 'true' and control.exists(control.translatePath(control.getSetting('download.movie.path'))) else False
@@ -406,7 +414,7 @@ class sources:
                 if control.getSetting('jd_enabled') == 'true':
                     cm.append(("Sende zum JDownloader", 'RunPlugin(%s?action=sendToJD&name=%s&source=%s)' % (sysaddon, sysname, syssource)))
                 if control.getSetting('jd2_enabled') == 'true':
-                    cm.append(("Sende zum JDownloader2", 'RunPlugin(%s?action=sendToJD2&name=%s&source=%s)' % (sysaddon, sysname, syssource)))
+                    cm.append(("Sende zum JDownloader2", 'RunPlugin(%s?action=sendToJD2&name=%s&source=%s&context=%s)' % (sysaddon, sysname, syssource, quote_plus(source_context))))
                 if control.getSetting('myjd_enabled') == 'true':
                     cm.append(("Sende zu My.JDownloader", 'RunPlugin(%s?action=sendToMyJD&name=%s&source=%s)' % (sysaddon, sysname, syssource)))
                 if control.getSetting('pyload_enabled') == 'true':
@@ -416,7 +424,8 @@ class sources:
                     cm.append(('Falscher Film: Quelle 24 Stunden ausblenden',
                                'RunPlugin(%s?action=rejectMovieSource&source=%s)' % (sysaddon, syssource)))
                 cm.append(('Einstellungen', 'RunPlugin(%s?action=addonSettings)' % sysaddon))
-                item.addContextMenuItems(cm)
+                from resources.lib import playback_state
+                item.addContextMenuItems(playback_state.merge_context(cm, playback_meta))
 
                 url = "%s?action=playItem&title=%s&source=%s" % (sysaddon, systitle, syssource)
                 if source_context:
@@ -507,6 +516,7 @@ class sources:
                     info_tag.set_stream_details(stream_details)
                     # info_tag.set_cast(aActors)
 
+                playback_state.decorate(item, playback_meta)
                 control.addItem(handle=syshandle, url=url, listitem=item, isFolder=False)
             except:
                 pass
@@ -526,6 +536,7 @@ class sources:
             meta = self._playbackMetaForSourceItem(params or {})
             if not isinstance(meta, dict):
                 raise Exception('Wiedergabe-Kontext fehlt')
+            self._provider_media = {key: meta.get(key) for key in ('mediatype', 'season', 'episode')}
 
             header = control.addonInfo('name')
             # control.idle() #ok
@@ -600,7 +611,7 @@ class sources:
             meta = self._mergeSelectedStreamMeta(meta, item)
             self._shutdownExecutor()
             from resources.lib.player import player
-            if not player().run(title, self.url, meta):
+            if not player().run(title, self.url, meta, refresh_source=self._recoveryResolver(item)):
                 if self._playFallbackSource(title, meta, item):
                     return self.url
                 self.errorForSources('playback_start_failed')
@@ -609,6 +620,14 @@ class sources:
             log_utils.log('Error %s' % str(e), log_utils.LOGERROR)
         finally:
             self._shutdownExecutor()
+
+    def _recoveryResolver(self, item):
+        if not isinstance(item, dict) or not item.get('url'):
+            return None
+        # Hold the original provider/hoster link only in memory. Never re-use
+        # the resolved CDN URL, a search cache, or a different language/upload.
+        original = dict(item)
+        return lambda: self.sourcesResolve(dict(original), False, True, False)
 
     def _sourceItemKey(self, item):
         try:
@@ -635,7 +654,8 @@ class sources:
                     selected_index = index
                     break
             ordered = items[selected_index + 1:] + items[:selected_index]
-            return [candidate for candidate in ordered if self._sourceItemKey(candidate) != selected_key]
+            return self._filterTemporarilyBlockedHosters(
+                [candidate for candidate in ordered if self._sourceItemKey(candidate) != selected_key])
         except:
             return []
 
@@ -680,7 +700,7 @@ class sources:
                 fallback_meta = self._mergeSelectedStreamMeta(fallback_meta, candidate)
                 self._shutdownExecutor()
                 from resources.lib.player import player
-                if player().run(title, self.url, fallback_meta):
+                if player().run(title, self.url, fallback_meta, refresh_source=self._recoveryResolver(candidate)):
                     return True
 
                 self._ensureExecutor()
@@ -729,7 +749,7 @@ class sources:
         if not isinstance(meta, dict):
             return {}
         keep = [
-            'title', 'originaltitle', 'year', 'mediatype', 'imdb_id', 'imdbnumber',
+            'title', 'originaltitle', 'tvshowtitle', 'year', 'mediatype', 'imdb_id', 'imdbnumber',
             'imdb', 'tmdb_id', 'tvdb_id', 'season', 'episode', 'number_of_seasons',
             'number_of_episodes', 'episode_title', 'episode_premiered', 'premiered',
             'poster', 'fanart', 'backdrop_url', 'plot', 'playcount', 'overlay',
@@ -825,8 +845,10 @@ class sources:
     def getSources(self, title, year, imdb, season, episode, originaltitle, premiered, quality='HD', timeout=30, episode_title=None, episode_premiered=None, force_refresh=False, quiet=False):
 #TODO
         self.sources = []
+        self._missing_providers = set()
         self.hostDict = self._getHostDict()
-        sourceDict = self.sourceDict
+        self._provider_media = dict(mediatype=getattr(self, 'mediatype', None), season=season, episode=episode)
+        sourceDict = [(name, call) for name, call in self.sourceDict if provider_scope.allowed(name, **self._provider_media)]
         sourceDict = [(i[0], i[1], i[1].priority) for i in sourceDict]
         random.shuffle(sourceDict)
         sourceDict = sorted(sourceDict, key=lambda i: i[2])
@@ -834,15 +856,21 @@ class sources:
         cache_key = self._sourceCacheKey(title, year, imdb, season, episode, originaltitle, premiered, episode_title, episode_premiered, sourceDict)
         series_key = self._seriesCacheKey(title, year, imdb, originaltitle, premiered)
         cached, stale = self._readSourceCache(cache_key, allow_stale=True)
+        cached = [item for item in (cached or []) if provider_scope.allowed(item.get('provider'), **self._provider_media)]
         if cached and not force_refresh:
             self.sources = movie_identity.without_rejected(os.path.join(control.dataPath, 'wrong-content.json'),
                                                           self._filterTemporarilyBlockedHosters(cached))
-            if stale:
+            if not self.sources:
+                # All cached uploads failed or were rejected. Search again so a
+                # stale single-host result cannot hide newly available alternatives.
+                log_utils.log('Quellen-Cache ohne nutzbare Treffer; neue Suche gestartet', log_utils.LOGINFO)
+            elif stale:
                 log_utils.log('Quellen-Cache verwendet (stale): %s Treffer' % len(self.sources), log_utils.LOGINFO)
                 self._scheduleSourceCacheRefresh(cache_key, title, year, imdb, season, episode, originaltitle, premiered, episode_title, episode_premiered)
             else:
                 log_utils.log('Quellen-Cache verwendet: %s Treffer' % len(self.sources), log_utils.LOGINFO)
-            return self.sources
+            if self.sources:
+                return self.sources
 
         if not quiet:
             control.idle() #ok
@@ -964,6 +992,7 @@ class sources:
         for future, provider_name in futures.items():
             try:
                 if not future.done():
+                    self._missing_providers.add(provider_name)
                     self._markProviderTemporarilyBlocked(provider_name, 'timeout', PROVIDER_TIMEOUT_TTL)
             except:
                 pass
@@ -993,6 +1022,7 @@ class sources:
 
         settings = {}
         for setting in [
+            'hosts.filter',
             'hosts.quality',
             'hosts.language',
             'hosts.language.mode',
@@ -1006,7 +1036,7 @@ class sources:
             settings[setting] = control.getSetting(setting)
 
         key = {
-            'version': 9,
+            'version': 10,
             'addon': control.addonVersion,
             'mediatype': getattr(self, 'mediatype', None),
             'title': py2_decode(title),
@@ -1049,7 +1079,14 @@ class sources:
             entry = (cache.get('entries') or {}).get(cache_key)
             if not entry:
                 return None, False
-            age = int(time.time()) - int(entry.get('timestamp', 0))
+            now = int(time.time())
+            if entry.get('missing_providers'):
+                health = cache.get('provider_health') or {}
+                if now >= int(entry.get('retry_after', 0)) or any(
+                        not health.get(name) or int(health[name].get('blocked_until', 0)) <= now
+                        for name in entry.get('blocked_providers', [])):
+                    return None, False
+            age = now - int(entry.get('timestamp', 0))
             if age > SOURCE_CACHE_TTL:
                 if not allow_stale or age > SOURCE_CACHE_STALE_TTL:
                     return None, False
@@ -1060,8 +1097,10 @@ class sources:
             if not isinstance(items, list) or len(items) == 0:
                 return None, False
             if self._hasVolatileSourceUrls(items):
-                log_utils.log('Quellen-Cache wegen kurzlebiger Redirects verworfen', log_utils.LOGINFO)
-                return None, False
+                items = [item for item in items if not self._hasVolatileSourceUrls([item])]
+                if not items:
+                    return None, False
+                log_utils.log('Kurzlebige Redirects aus Quellen-Cache entfernt; stabile Treffer bleiben erhalten', log_utils.LOGINFO)
             return items, stale
         except Exception as e:
             log_utils.log('Quellen-Cache konnte nicht gelesen werden: %s' % str(e), log_utils.LOGWARNING)
@@ -1077,6 +1116,8 @@ class sources:
                 provider = str(item.get('provider') or '').lower()
                 if provider == 'serienstream' and (host == 'serienstream.to' or host.endswith('.serienstream.to')) and path.rstrip('/') == '/r':
                     return True
+                if provider == 'aniworld' and (host == 'aniworld.to' or host.endswith('.aniworld.to')) and path.rstrip('/') == '/r':
+                    return True
             except:
                 pass
         return False
@@ -1086,8 +1127,10 @@ class sources:
             if not isinstance(items, list) or len(items) == 0:
                 return
             if self._hasVolatileSourceUrls(items):
-                log_utils.log('Quellen-Cache wegen kurzlebiger Redirects nicht gespeichert', log_utils.LOGINFO)
-                return
+                items = [item for item in items if not self._hasVolatileSourceUrls([item])]
+                if not items:
+                    return
+                log_utils.log('Nur stabile Quellen zwischengespeichert; kurzlebige Redirects ausgelassen', log_utils.LOGINFO)
             payload = self._readSourceCachePayload()
             entries = payload.get('entries')
             if not isinstance(entries, dict):
@@ -1097,6 +1140,15 @@ class sources:
                 'timestamp': now,
                 'items': items
             }
+            missing = sorted(getattr(self, '_missing_providers', set()))
+            if missing:
+                health = payload.get('provider_health') or {}
+                blocked = {name: int(health[name].get('blocked_until', 0)) for name in missing
+                           if name in health and int(health[name].get('blocked_until', 0)) > now
+                           and not (name == 'serienstream' and health[name].get('reason') == 'timeout')}
+                retry = list(blocked.values()) + [now + 60 for name in missing if name not in blocked]
+                entries[cache_key].update(missing_providers=missing, retry_after=min(retry),
+                                         blocked_providers=list(blocked))
             for key, entry in list(entries.items()):
                 if now - int(entry.get('timestamp', 0)) > SOURCE_CACHE_STALE_TTL:
                     entries.pop(key, None)
@@ -1180,10 +1232,13 @@ class sources:
                 provider_health.pop(key, None)
         for key, entry in list(hoster_health.items()):
             try:
-                if int(entry.get('blocked_until', 0)) <= now:
+                if not key.startswith('link:') or int(entry.get('blocked_until', 0)) <= now:
                     hoster_health.pop(key, None)
             except:
                 hoster_health.pop(key, None)
+        while len(hoster_health) > 500:
+            oldest = min(hoster_health, key=lambda key: int(hoster_health[key].get('timestamp', 0)))
+            hoster_health.pop(oldest, None)
         while len(series) > SERIES_CACHE_LIMIT:
             oldest = sorted(series.items(), key=lambda item: int(item[1].get('timestamp', 0)))[0][0]
             series.pop(oldest, None)
@@ -1203,7 +1258,12 @@ class sources:
         skipped = []
         for provider in sourceDict:
             state = provider_health.get(provider[0])
+            if provider[0] == 'serienstream' and state and state.get('reason') == 'timeout':
+                state = None
             if state and int(state.get('blocked_until', 0)) > now:
+                if not hasattr(self, '_missing_providers'):
+                    self._missing_providers = set()
+                self._missing_providers.add(provider[0])
                 skipped.append(provider[0])
                 continue
             filtered.append(provider)
@@ -1214,6 +1274,8 @@ class sources:
     def _markProviderTemporarilyBlocked(self, provider, reason, ttl):
         try:
             if not provider:
+                return
+            if provider == 'serienstream' and reason == 'timeout':
                 return
             payload = self._readSourceCachePayload()
             provider_health = payload.get('provider_health')
@@ -1233,13 +1295,12 @@ class sources:
     def _hosterHealthKey(self, item):
         try:
             provider = str(item.get('provider') or '').strip().lower()
-            hoster = self._streamDisplayText(item.get('source') or '').strip().lower()
-            if not hoster:
-                hoster = (urlparse(str(item.get('url') or '').split('|', 1)[0]).hostname or '').lower()
-            hoster = hoster.replace('www.', '')
-            if not provider or not hoster:
+            url = str(item.get('url') or '').strip()
+            if not provider or not url:
                 return ''
-            return '%s|%s' % (provider, hoster)
+            # One removed upload must never suppress other uploads on this host.
+            # Keep query/header identity, but persist only its digest.
+            return 'link:' + hashlib.sha256((provider + '\n' + url).encode('utf-8')).hexdigest()
         except:
             return ''
 
@@ -1260,34 +1321,40 @@ class sources:
                     continue
                 result.append(item)
             if skipped:
-                log_utils.log('Temporär gesperrte Hoster übersprungen: %s' % ', '.join(skipped), log_utils.LOGINFO)
+                log_utils.log('Temporär gesperrte Quellen übersprungen: %s' % ', '.join(skipped), log_utils.LOGINFO)
             return result
         except:
             return items
 
     def _markHosterTemporarilyBlocked(self, item, reason, ttl):
-        try:
-            key = self._hosterHealthKey(item)
-            if not key:
-                return
-            payload = self._readSourceCachePayload()
-            hoster_health = payload.get('hoster_health')
-            if not isinstance(hoster_health, dict):
-                hoster_health = {}
-            hoster_health[key] = {
-                'reason': str(reason or 'error'),
-                'blocked_until': int(time.time()) + int(ttl),
-                'timestamp': int(time.time())
-            }
-            payload['hoster_health'] = hoster_health
-            self._writeSourceCachePayload(payload)
-            log_utils.log(
-                'Hoster temporär gesperrt: Provider %s / Hoster %s (%s)' %
-                (item.get('provider'), item.get('source'), reason),
-                log_utils.LOGWARNING
-            )
-        except:
-            pass
+        from resources.lib.source_failures import HEALTH_LOCK
+        # Autoplay prefetch can report several failures concurrently.
+        with HEALTH_LOCK:
+            try:
+                key = self._hosterHealthKey(item)
+                if not key:
+                    return
+                payload = self._readSourceCachePayload()
+                hoster_health = payload.get('hoster_health')
+                if not isinstance(hoster_health, dict):
+                    hoster_health = {}
+                previous = hoster_health.get(key) or {}
+                if int(previous.get('blocked_until', 0)) > int(time.time()) + int(ttl):
+                    return  # Do not shorten a deleted-link hold in generic callers.
+                hoster_health[key] = {
+                    'reason': str(reason or 'error'),
+                    'blocked_until': int(time.time()) + int(ttl),
+                    'timestamp': int(time.time())
+                }
+                payload['hoster_health'] = hoster_health
+                self._writeSourceCachePayload(payload)
+                log_utils.log(
+                    'Quelle temporär gesperrt: Provider %s / Hoster %s (%s)' %
+                    (item.get('provider'), item.get('source'), reason),
+                    log_utils.LOGWARNING
+                )
+            except:
+                pass
 
     def _promoteSeriesProviders(self, sourceDict, series_key):
         if not series_key:
@@ -1354,6 +1421,7 @@ class sources:
                     worker = sources()
                     worker.mediatype = getattr(self, 'mediatype', None)
                     worker.aliases = list(getattr(self, 'aliases', []))
+                    worker.tmdb_id = getattr(self, 'tmdb_id', None)
                     worker.getSources(
                         title, year, imdb, season, episode, originaltitle, premiered,
                         episode_title=episode_title,
@@ -1377,17 +1445,22 @@ class sources:
 
 
     def _getSource(self, titles, year, season, episode, imdb, source, call, episode_title=None, episode_premiered=None):
+        if not provider_scope.allowed(source, getattr(self, 'mediatype', None), season, episode):
+            return {'provider': source, 'count': 0, 'status': 'unsupported'}
         try:
             try:
                 call.mediatype = getattr(self, 'mediatype', None)
                 call.episode_title = episode_title
                 call.episode_premiered = episode_premiered
+                call.tmdb_id = getattr(self, 'tmdb_id', None)
             except:
                 pass
             if self._acceptsHostDict(call):
                 sources = call.run(titles, year, season, episode, imdb, hostDict=self.hostDict)
             else:
                 sources = call.run(titles, year, season, episode, imdb)
+            if getattr(call, 'search_incomplete', False):
+                self._missing_providers.add(source)
             if sources == None or sources == []:
                 return {'provider': source, 'count': 0, 'status': 'empty'}
             sources = self._stableUniqueSources(sources)
@@ -1409,6 +1482,9 @@ class sources:
         except Exception as e:
             reason = getattr(e, 'xvault_provider_reason', 'error')
             ttl = getattr(e, 'xvault_provider_ttl', PROVIDER_ERROR_TTL)
+            if not hasattr(self, '_missing_providers'):
+                self._missing_providers = set()
+            self._missing_providers.add(source)
             self._markProviderTemporarilyBlocked(source, reason, ttl)
             log_utils.log('Indexseite Fehler: %s / %s' % (source, str(e)), log_utils.LOGWARNING)
             return {'provider': source, 'count': 0, 'status': 'error'}
@@ -1798,9 +1874,17 @@ class sources:
 
 
     def sourcesResolve(self, item, info=False, check_stream=False, set_url=True):
+        from resources.lib import source_failures
         try:
             if set_url:
                 self.url = None
+            if item.get('provider') == 'movie2k2':
+                media = getattr(self, '_provider_media', None)
+                if media is None:
+                    meta = self._playbackMetaForSourceItem({})
+                    media = {key: meta.get(key) for key in ('mediatype', 'season', 'episode')}
+                if not provider_scope.allowed('movie2k2', **media):
+                    return None
             raw_url = item['url']
             url = raw_url
             direct = item['direct']
@@ -1811,6 +1895,8 @@ class sources:
                 return None
             if provider == 'huhu' and not self._filterTemporarilyBlockedProviders([(provider, None)]):
                 return None
+            if not self._filterTemporarilyBlockedHosters([item]):
+                return None
             try:
                 call = [i[1] for i in self.sourceDict if i[0] == provider][0]
                 url = call.resolve(url)
@@ -1819,6 +1905,9 @@ class sources:
                     self._markProviderTemporarilyBlocked(provider, exc.xvault_provider_reason,
                                                         getattr(exc, 'xvault_provider_ttl', PROVIDER_ERROR_TTL))
                     return None
+                failure = source_failures.classify(exc)
+                if failure:
+                    raise failure
                 host = (urlparse(str(raw_url).split('|', 1)[0]).hostname or '').lower()
                 if not hoster_compat.is_supported_host(host):
                     raise
@@ -1857,6 +1946,8 @@ class sources:
                             url = resolved_url
                             resolved = True
                             if url == False or url == None or url == '': url = None # raise Exception()
+                    except source_failures.SourceFailure:
+                        raise
                     except:
                         url = None
                     if not resolved:
@@ -1898,7 +1989,10 @@ class sources:
                 return url
             else:
                 raise Exception()
-        except:
+        except Exception as exc:
+            failure = source_failures.classify(exc)
+            self._markHosterTemporarilyBlocked(item, failure.reason if failure else 'resolve_failed',
+                                              failure.ttl if failure else HOSTER_ERROR_TTL)
             if info: self.errorForSources()
             return
 
@@ -1949,7 +2043,12 @@ class sources:
                 return None
             return self._resolveHostedMediaFileAutoPick(hmf)
         except Exception as e:
-            log_utils.log('ResolveURL-Aufloesung fehlgeschlagen: %s' % str(e), log_utils.LOGWARNING)
+            from resources.lib import source_failures
+            failure = source_failures.classify(e)
+            log_utils.log('ResolveURL-Aufloesung fehlgeschlagen: %s' %
+                          (failure.reason if failure else type(e).__name__), log_utils.LOGWARNING)
+            if failure:
+                raise failure
             return None
 
     def _resolveHostedMediaFileAutoPick(self, hmf):
@@ -2363,7 +2462,7 @@ class sources:
                     log_utils.LOGINFO
                 )
                 self._shutdownExecutor()
-                if player().run(title, url, playback_meta):
+                if player().run(title, url, playback_meta, refresh_source=self._recoveryResolver(item)):
                     return True
                 self._ensureExecutor()
 
